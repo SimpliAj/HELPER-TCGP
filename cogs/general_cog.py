@@ -180,7 +180,7 @@ class GeneralCog(commands.Cog):
         )
         embed.add_field(
             name="Links",
-            value="[Dashboard](https://dashboard.gpackfarm.xyz) · [Website](https://www.gpackfarm.xyz) · [Join the Team G Discord](https://discord.gg/ESFw9tXKj)",
+            value="[Dashboard](https://dashboard.gpackfarm.xyz) · [Website](https://www.gpackfarm.xyz) · [Join the Team G Discord](https://discord.gg/uarzqeWYuT)",
             inline=False
         )
         embed.set_thumbnail(url="https://dashboard.gpackfarm.xyz/assets/logo.png")
