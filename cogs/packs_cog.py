@@ -31,6 +31,17 @@ def _build_scan_result_embed(new_series: list[str], new_packs: list[str], trigge
     return embed
 
 
+
+def pack_announce_payload(new_packs, new_series, note=None):
+    """Components V2 release post for the support server (also used for backfills)."""
+    lines = [f"🆕 **{p}**" for p in new_packs] + [f"📚 New series: **{x}**" for x in new_series]
+    body = [{"type": 10, "content": "# 📦 New pack support\n" + "\n".join(lines)},
+            {"type": 14, "divider": True, "spacing": 1},
+            {"type": 10, "content": "HELPER ¦ TCGP recognizes it automatically.\n• Servers set up with `/setup` get the new pack channel\n• Filter it with `/setfilter`"}]
+    if note:
+        body.append({"type": 10, "content": f"-# {note}"})
+    return {"flags": 32768, "allowed_mentions": {"parse": []}, "components": [{"type": 17, "accent_color": 0xF5C56A, "components": body}]}
+
 class PacksCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -642,6 +653,9 @@ class PacksCog(commands.Cog):
                 continue
             pack_name = parts[0].strip()
             series_letter = parts[1].strip().upper()
+            # "Latest" is the bot-side alias for the newest pack in packdata.dat, not a real pack (was added as a pack + SPECIAL-Series)
+            if pack_name.lower() == "latest" or series_letter == "SPECIAL":
+                continue
             results.append((pack_name, series_letter + "-Series"))
         return results
 
@@ -703,6 +717,12 @@ class PacksCog(commands.Cog):
                         await owner.send(embed=embed)
                 except Exception as dm_err:
                     print(f"[AutoSync] Failed to DM owner: {dm_err}")
+                # 2026-12-05 owner: announce new packs/series publicly in the support server release channel (Components V2)
+                try:
+                    ch_id = int(utils.config.get("announce_channel_id", 1477785217069486111))
+                    await self.bot.http.request(discord.http.Route("POST", "/channels/{channel_id}/messages", channel_id=ch_id), json=pack_announce_payload(new_packs, new_series))
+                except Exception as ann_err:
+                    print(f"[AutoSync] Failed to announce: {ann_err}")
         except Exception as e:
             print(f"[AutoSync] Error: {e}")
 
