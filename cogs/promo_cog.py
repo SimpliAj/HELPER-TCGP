@@ -34,6 +34,15 @@ def _totals(cfg):
     return int((st.get("godpacks") or {}).get("total", 0)), int((st.get("general") or {}).get("total", 0))
 
 
+def is_idle(gid, cfg, days=30):
+    """True only when the server relayed nothing for `days`; False while we have not tracked it that long."""
+    state = _load_state()
+    since = (state.get("last_active") or {}).get(gid) or state.get("tracking_since")
+    if not since or list(_totals(cfg)) != state["snapshots"].get(gid):
+        return False
+    return (datetime.now(timezone.utc) - datetime.fromisoformat(since)).days >= days
+
+
 class PromoCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
@@ -51,12 +60,16 @@ class PromoCog(commands.Cog):
         if state.get("last_week") == week:
             return 0
         sent = 0
+        now = datetime.now(timezone.utc).isoformat()
+        state.setdefault("tracking_since", now)
         for guild in self.bot.guilds:
             gid = str(guild.id)
             cfg = utils.load_guild_config(gid)
             gp, gen = _totals(cfg)
             prev = state["snapshots"].get(gid)
             state["snapshots"][gid] = [gp, gen]
+            if prev != [gp, gen]:
+                state.setdefault("last_active", {})[gid] = now
             if prev is None or not utils._promo_active(gid):
                 continue
             d_gp, d_gen = max(0, gp - prev[0]), max(0, gen - prev[1])
