@@ -691,7 +691,7 @@ class PacksCog(commands.Cog):
                 await owner.send(embed=embed, view=utils.add_promo_button(None, gid))
                 sent += 1
             except discord.Forbidden as e:
-                if e.code != 50007:  # 50007 = this user has DMs closed; anything else means Discord is limiting the bot
+                if e.code not in (50007, 50278):  # DMs closed / no mutual server: skip this user; anything else means Discord is limiting the bot
                     print(f"[AutoSync] Owner DMs stopped: {e}")
                     break
             except discord.HTTPException as e:
