@@ -9,6 +9,7 @@ import aiohttp
 
 PACKDATA_URL = "https://raw.githubusercontent.com/kevnITG/PTCGPB/refs/heads/main/Data/packdata.dat"
 PACKDATA_URL_2 = "https://raw.githubusercontent.com/Leanny/PTCGPB/refs/heads/main/Data/packdata.dat"
+MAX_NEW_PACKS_PER_SCAN = 5
 
 
 def _build_scan_result_embed(new_series: list[str], new_packs: list[str], triggered_by: str = "manual") -> discord.Embed:
@@ -675,6 +676,10 @@ class PacksCog(commands.Cog):
             # "Latest" is the bot-side alias for the newest pack in packdata.dat, not a real pack (was added as a pack + SPECIAL-Series)
             if pack_name.lower() == "latest" or series_letter == "SPECIAL":
                 continue
+            # third-party file that leads to channels on other people's servers: accept plain names only
+            if not re.fullmatch(r"[A-Za-z0-9]{2,40}", pack_name) or not re.fullmatch(r"[A-Z]{1,2}", series_letter):
+                print(f"[AutoSync] Ignored invalid packdata entry: {line[:80]!r}")
+                continue
             results.append((pack_name, series_letter + "-Series"))
         return results
 
@@ -698,6 +703,13 @@ class PacksCog(commands.Cog):
                 if key not in seen:
                     seen.add(key)
                     entries.append((pack_name, series_name))
+
+        known = {p.lower() for p in utils.PACKS}
+        unknown = {pack.lower() for pack, _ in entries} - known
+        if len(unknown) > MAX_NEW_PACKS_PER_SCAN:
+            msg = f"packdata.dat lists {len(unknown)} unknown packs at once (max {MAX_NEW_PACKS_PER_SCAN}), nothing added"
+            await utils.log_error_to_webhook(f"**Auto-Sync stopped:** {msg}", command_name="auto_pack_sync")
+            raise RuntimeError(msg)
 
         new_series = []
         new_packs = []
