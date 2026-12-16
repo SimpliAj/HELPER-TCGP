@@ -46,4 +46,23 @@ for mode, name in (("pack", "new-pack"), ("series", "d-series-packs")):
     ch = find(g, mode, "D-Series", True)
     assert (ch.name, ch.overwrites, g.categories[-1].name) == (name, "private", "D-Series")
 assert _display_name("LegendOfTheSilverOcean") == "Legend of the Silver Ocean"
+
+
+async def fetch(_session, url):
+    return "\n".join(feed)
+
+
+async def alert(*a, **k):
+    alerts.append(a)
+
+SAMPLE = "Pack:NAME|C|1"
+alerts, cog._fetch_packdata, utils.log_error_to_webhook = [], fetch, alert
+feed = [SAMPLE.replace("NAME", f"Pack{i}") for i in range(6)]
+assert len(cog._parse_packdata("\n".join(feed))) == 6
+assert cog._parse_packdata(SAMPLE.replace("NAME", "@everyone free nitro")) == []
+try:
+    asyncio.run(cog._run_pack_scan())
+    raise SystemExit("cap not enforced")
+except RuntimeError:
+    assert len(alerts) == 1
 print("ok")
