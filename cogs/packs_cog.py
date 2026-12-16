@@ -141,7 +141,7 @@ class PacksCog(commands.Cog):
                 await interaction.followup.send(embed=embed, ephemeral=True)
                 return
 
-            if pack_lower in [p.lower() for p in utils.PACKS]:
+            if utils.canonical_pack_key(pack_lower) in [p.lower() for p in utils.PACKS]:
                 embed = discord.Embed(title="Fehler", description=f"Pack '{pack_name}' existiert bereits.", color=discord.Color.red())
                 await interaction.followup.send(embed=embed, ephemeral=True)
                 return
@@ -607,7 +607,7 @@ class PacksCog(commands.Cog):
 
     async def _auto_add_pack(self, pack_name: str, series: str, new_series: bool = False) -> int:
         pack_lower = pack_name.lower().strip()
-        if pack_lower in [p.lower() for p in utils.PACKS]:
+        if utils.canonical_pack_key(pack_lower) in [p.lower() for p in utils.PACKS]:
             return 0
         if series not in utils.config["series"]:
             return 0
@@ -755,7 +755,7 @@ class PacksCog(commands.Cog):
                     entries.append((pack_name, series_name))
 
         known = {p.lower() for p in utils.PACKS}
-        unknown = {pack.lower() for pack, _ in entries} - known
+        unknown = {utils.canonical_pack_key(pack) for pack, _ in entries} - known
         if len(unknown) > MAX_NEW_PACKS_PER_SCAN:
             msg = f"packdata.dat lists {len(unknown)} unknown packs at once (max {MAX_NEW_PACKS_PER_SCAN}), nothing added"
             await utils.log_error_to_webhook(f"**Auto-Sync stopped:** {msg}", command_name="auto_pack_sync")
@@ -771,7 +771,7 @@ class PacksCog(commands.Cog):
                 print(f"[AutoSync] New series '{series_name}' added, created in {count} guilds")
                 await asyncio.sleep(1)
 
-            if pack_name.lower() not in [p.lower() for p in utils.PACKS]:
+            if utils.canonical_pack_key(pack_name) not in [p.lower() for p in utils.PACKS]:
                 count = await self._auto_add_pack(pack_name, series_name, series_name in new_series)
                 new_packs.append(pack_name)
                 print(f"[AutoSync] New pack '{pack_name}' ({series_name}) added, created in {count} guilds")

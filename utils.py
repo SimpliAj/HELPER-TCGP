@@ -905,14 +905,27 @@ EMBED_COLORS = {
 SAVE4TRADE_KEYWORDS = ["one star", "three diamond", "four diamond ex", "gimmighoul", "shiny", "shiny ex", "rainbow", "full art", "trainer"]
 
 
+# Other names for the same pack, lowercase: B4b "Deluxe Pack: Mega" reaches us under four spellings. "deluxe" (A4b) is a different pack.
+PACK_ALIASES = {"deluxeb": ["deluxepackb", "deluxe pack b", "deluxepackmega", "deluxe pack mega", "deluxe pack: mega"]}
+_ALIAS_TO_PACK = {alias: pack for pack, aliases in PACK_ALIASES.items() for alias in aliases}
+
+
+def canonical_pack_key(pack_name: str) -> str:
+    """Lowercase key of the pack a name belongs to (DeluxePackB -> deluxeb)."""
+    lower = pack_name.lower().strip()
+    return _ALIAS_TO_PACK.get(lower, lower)
+
+
 def pack_search_pattern(pack_name: str) -> str:
     """Return a regex pattern matching pack_name in both CamelCase and space-separated forms.
     'PulsingAura' matches 'pulsingaura' and 'pulsing aura'."""
     lower = pack_name.lower()
     spaced = re.sub(r'([A-Z])', r' \1', pack_name).strip().lower()
-    if spaced != lower:
-        return r'\b(?:' + re.escape(lower) + r'|' + re.escape(spaced) + r')\b'
-    return r'\b' + re.escape(lower) + r'\b'
+    names = list(dict.fromkeys([lower, spaced, *PACK_ALIASES.get(lower, [])]))
+    pattern = r'\b(?:' + '|'.join(re.escape(n) for n in names) + r')\b'
+    if lower == "deluxe":  # A4b only, not "Deluxe B" / "Deluxe Pack: Mega"
+        pattern += r'(?!\s*(?:pack)?\s*:?\s*(?:b|mega)\b)'
+    return pattern
 
 # Maps rarity text from Better Card Detection mod › lines to canonical keywords.
 # The mod shows "1 Star", "3 Diamond" etc. instead of "one star", "three diamond".
