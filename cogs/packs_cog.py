@@ -574,10 +574,35 @@ class PacksCog(commands.Cog):
             await self.bot.tree.sync()
         except Exception:
             pass
-        # no category/channel auto-creation: only explicit admin commands (/setup, /addseries) create channels
+        # category + channels are created with the first pack of the series, see _find_or_create_pack_channel
         return 0
 
-    async def _auto_add_pack(self, pack_name: str, series: str) -> int:
+    async def _find_or_create_pack_channel(self, guild, pack_mode: str, series: str, pack_lower: str, new_series: bool):
+        """Channel for a newly released pack, or None. Never brings back a category or channel set an admin deleted."""
+        suffix = "-packs" if pack_mode == "series" else "-pack"
+        channel_name = (series.lower().replace(" ", "-") if pack_mode == "series" else pack_lower) + suffix
+        category = discord.utils.get(guild.categories, name=series)
+        if category:
+            channel = discord.utils.get(category.text_channels, name=channel_name)
+            if channel:
+                return channel
+            template = category
+        elif new_series:
+            known = [c for c in guild.categories if c.name in utils.config["series"]]
+            if not known:
+                return None
+            template = known[-1]
+        else:
+            return None
+        # copy the permissions of a sibling, so private servers stay private
+        sibling = next((c for c in reversed(template.text_channels) if c.name.endswith(suffix)), None)
+        if not sibling or (pack_mode == "series" and not new_series):
+            return None
+        if not category:
+            category = await guild.create_category(series, overwrites=template.overwrites)
+        return await category.create_text_channel(channel_name, overwrites=sibling.overwrites)
+
+    async def _auto_add_pack(self, pack_name: str, series: str, new_series: bool = False) -> int:
         pack_lower = pack_name.lower().strip()
         if pack_lower in [p.lower() for p in utils.PACKS]:
             return 0
@@ -591,52 +616,39 @@ class PacksCog(commands.Cog):
             await self.bot.tree.sync()
         except Exception:
             pass
-        created_count = 0
+        return await self._map_pack_in_guilds(pack_lower, series, new_series)
+
+    async def _map_pack_in_guilds(self, pack_lower: str, series: str, new_series: bool = False) -> int:
+        mapped_count = 0
         utils.ensure_guild_config_dir()
-        if os.path.exists(utils.GUILD_CONFIG_DIR):
-            for config_file in os.listdir(utils.GUILD_CONFIG_DIR):
-                if not config_file.startswith("guild_") or not config_file.endswith(".json"):
+        for config_file in os.listdir(utils.GUILD_CONFIG_DIR):
+            if not config_file.startswith("guild_") or not config_file.endswith(".json"):
+                continue
+            guild_id_str = config_file.replace("guild_", "").replace(".json", "")
+            if not guild_id_str.isdigit():
+                continue
+            try:
+                guild_config = await asyncio.to_thread(utils.load_guild_config, guild_id_str)
+                guild = self.bot.get_guild(int(guild_id_str))
+                if not guild or "pack_channel_mode" not in guild_config or guild_config.get("setup_disabled"):
                     continue
-                guild_id_str = config_file.replace("guild_", "").replace(".json", "")
-                if not guild_id_str.isdigit():
+                pack_mode = guild_config["pack_channel_mode"]
+                channel = await self._find_or_create_pack_channel(guild, pack_mode, series, pack_lower, new_series)
+                if not channel:
                     continue
-                try:
-                    guild_config = await asyncio.to_thread(utils.load_guild_config, guild_id_str)
-                    guild = self.bot.get_guild(int(guild_id_str))
-                    if not guild or "pack_channel_mode" not in guild_config or guild_config.get("setup_disabled"):
-                        continue
-                    pack_mode = guild_config.get("pack_channel_mode", "series")
-                    category = discord.utils.get(guild.categories, name=series)
-                    if not category:
-                        continue
-                    if pack_mode == "series":
-                        channel_name = series.lower().replace(" ", "-") + "-packs"
-                        target_channel = discord.utils.get(category.text_channels, name=channel_name)
-                        if not target_channel:
-                            continue
-                        for p in utils.config["series"][series]:
-                            if "pack_channel_map" not in guild_config:
-                                guild_config["pack_channel_map"] = {}
-                            guild_config["pack_channel_map"][p.lower()] = {
-                                "channel_id": target_channel.id,
-                                "source_channel_ids": guild_config.get("default_source_channel_ids", [])
-                            }
-                    else:
-                        channel_name = pack_lower + "-pack"
-                        target_channel = discord.utils.get(category.text_channels, name=channel_name)
-                        if not target_channel:
-                            continue
-                        if "pack_channel_map" not in guild_config:
-                            guild_config["pack_channel_map"] = {}
-                        guild_config["pack_channel_map"][pack_lower] = {
-                            "channel_id": target_channel.id,
-                            "source_channel_ids": guild_config.get("default_source_channel_ids", [])
-                        }
-                    utils.save_guild_config(guild_id_str, guild_config)
-                    created_count += 1
-                except Exception as e:
-                    print(f"[AutoSync] Error adding pack to guild {guild_id_str}: {e}")
-        return created_count
+                # reload: an admin may have changed the config while the channel was created
+                guild_config = await asyncio.to_thread(utils.load_guild_config, guild_id_str)
+                pack_map = guild_config.get("pack_channel_map") or {}
+                for p in (utils.config["series"][series] if pack_mode == "series" else [pack_lower]):
+                    pack_map[p.lower()] = {
+                        "channel_id": channel.id,
+                        "source_channel_ids": guild_config.get("default_source_channel_ids", [])
+                    }
+                await asyncio.to_thread(utils.set_guild_config_field_sync, guild_id_str, "pack_channel_map", pack_map)
+                mapped_count += 1
+            except Exception as e:
+                print(f"[AutoSync] Error adding pack to guild {guild_id_str}: {e}")
+        return mapped_count
 
     async def _fetch_packdata(self, session: aiohttp.ClientSession, url: str) -> str | None:
         try:
@@ -698,7 +710,7 @@ class PacksCog(commands.Cog):
                 await asyncio.sleep(1)
 
             if pack_name.lower() not in [p.lower() for p in utils.PACKS]:
-                count = await self._auto_add_pack(pack_name, series_name)
+                count = await self._auto_add_pack(pack_name, series_name, series_name in new_series)
                 new_packs.append(pack_name)
                 print(f"[AutoSync] New pack '{pack_name}' ({series_name}) added, created in {count} guilds")
                 await asyncio.sleep(1)
