@@ -3,6 +3,7 @@ from discord.ext import commands, tasks
 from discord import app_commands
 import asyncio
 import os
+import re
 import utils
 import aiohttp
 
@@ -32,10 +33,16 @@ def _build_scan_result_embed(new_series: list[str], new_packs: list[str], trigge
 
 
 
+def _display_name(name: str) -> str:
+    """LegendOfTheSilverOcean -> Legend of the Silver Ocean"""
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name)
+    return re.sub(r"(?<= )(Of|The|And|In|To)(?= )", lambda m: m.group(0).lower(), spaced)
+
+
 def pack_announce_payload(new_packs, new_series, note=None):
     """Components V2 release post for the support server (also used for backfills)."""
-    lines = [f"🆕 **{p}**" for p in new_packs] + [f"📚 New series: **{x}**" for x in new_series]
-    body = [{"type": 10, "content": "# 📦 New pack support\n" + "\n".join(lines)},
+    lines = [f"🆕 **{_display_name(p)}**" for p in new_packs] + [f"📚 New series: **{x}**" for x in new_series]
+    body = [{"type": 10, "content": "# 📦 New set released\n" + "\n".join(lines)},
             {"type": 14, "divider": True, "spacing": 1},
             {"type": 10, "content": "HELPER ¦ TCGP recognizes it automatically.\n• Servers set up with `/setup` get the new pack channel\n• Filter it with `/setfilter`"}]
     if note:
