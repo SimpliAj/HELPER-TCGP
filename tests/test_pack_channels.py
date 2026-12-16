@@ -65,4 +65,17 @@ try:
     raise SystemExit("cap not enforced")
 except RuntimeError:
     assert len(alerts) == 1
+
+from types import SimpleNamespace as NS
+import cogs.promo_cog as promo
+cfgs = {"1": {"pack_channel_map": {"new": {"channel_id": 11}}}, "2": {"pack_channel_map": {"new": {"channel_id": 22}}},
+        "3": {"pack_channel_map": {"new": {"channel_id": 33}}, "config_check_off": True}, "4": {"pack_channel_map": {}}}
+utils.load_guild_config = lambda g: cfgs[g]
+promo._load_state = lambda: {"snapshots": {"1": [0, 0], "2": [0, 0]}, "tracking_since": "2020-01-01T00:00:00+00:00",
+                             "last_active": {"2": promo.datetime.now(promo.timezone.utc).isoformat()}}
+cog.bot = NS(guilds=[NS(id=i, owner_id=7 if i < 3 else i, name=f"S{i}") for i in (1, 2, 3, 4)])
+dms = cog._new_set_dms(["New"])
+assert list(dms) == [7]  # one DM per owner; opted-out and unmapped servers get none
+text = str(dms[7][0].to_dict())
+assert "<#11>" in text and "<#22>" in text and "days on: S1\\n" in text
 print("ok")

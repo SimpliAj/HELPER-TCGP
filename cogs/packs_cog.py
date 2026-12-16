@@ -6,10 +6,12 @@ import os
 import re
 import utils
 import aiohttp
+from cogs.promo_cog import is_idle
 
 PACKDATA_URL = "https://raw.githubusercontent.com/kevnITG/PTCGPB/refs/heads/main/Data/packdata.dat"
 PACKDATA_URL_2 = "https://raw.githubusercontent.com/Leanny/PTCGPB/refs/heads/main/Data/packdata.dat"
 MAX_NEW_PACKS_PER_SCAN = 5
+OWNER_DM_GAP_SECONDS = 30  # Discord flags bots that open many DMs at once
 
 
 def _build_scan_result_embed(new_series: list[str], new_packs: list[str], triggered_by: str = "manual") -> discord.Embed:
@@ -651,6 +653,57 @@ class PacksCog(commands.Cog):
                 print(f"[AutoSync] Error adding pack to guild {guild_id_str}: {e}")
         return mapped_count
 
+    def _new_set_dms(self, new_packs):
+        """owner_id -> embed: one DM per owner, only for servers where a new pack got its channel."""
+        servers = {}
+        for guild in self.bot.guilds:
+            cfg = utils.load_guild_config(str(guild.id)) or {}
+            if cfg.get("config_check_off") or cfg.get("setup_disabled"):
+                continue
+            pack_map = cfg.get("pack_channel_map") or {}
+            channel_ids = dict.fromkeys(pack_map[p.lower()]["channel_id"] for p in new_packs if p.lower() in pack_map)
+            if channel_ids:
+                servers.setdefault(guild.owner_id, []).append((guild, list(channel_ids), is_idle(str(guild.id), cfg)))
+        dms = {}
+        for owner_id, entries in servers.items():
+            names = "\n".join(f"🆕 **{_display_name(p)}**" for p in new_packs)
+            embed = discord.Embed(
+                title="📦 New set released",
+                description=f"{names}\n\nHELPER ¦ TCGP already supports it. Packs from this set show up here:",
+                color=0xF5C56A,
+            )
+            lines = [f"• **{discord.utils.escape_markdown(g.name)}** → " + " ".join(f"<#{c}>" for c in ids) for g, ids, _ in entries]
+            embed.add_field(name="Your servers" if len(entries) > 1 else "Your server", value="\n".join(lines)[:1024], inline=False)
+            idle = [discord.utils.escape_markdown(g.name) for g, _, i in entries if i]
+            if idle:
+                embed.add_field(name="💤 No packs seen for a while", value=(f"Nothing was relayed for 30+ days on: {', '.join(idle)}"[:900] + "\nIs your reroll setup still posting? Check your channels with `/setup`."), inline=False)
+            block = utils.promo_setup_block(str(entries[0][0].id))
+            if block:
+                embed.add_field(name="Provided by Team G", value=block, inline=False)
+            embed.set_footer(text="You get this because you own a server with HELPER ¦ TCGP. Turn it off there with /configcheck off")
+            dms[owner_id] = (embed, str(entries[0][0].id))
+        return dms
+
+    async def _dm_owners_new_set(self, new_packs) -> int:
+        if not new_packs or not utils._promo_cfg().get("new_set_dm", True):
+            return 0
+        sent = 0
+        for owner_id, (embed, gid) in (await asyncio.to_thread(self._new_set_dms, new_packs)).items():
+            try:
+                owner = await self.bot.fetch_user(owner_id)
+                await owner.send(embed=embed, view=utils.add_promo_button(None, gid))
+                sent += 1
+            except discord.Forbidden as e:
+                if e.code != 50007:  # 50007 = this user has DMs closed; anything else means Discord is limiting the bot
+                    print(f"[AutoSync] Owner DMs stopped: {e}")
+                    break
+            except discord.HTTPException as e:
+                print(f"[AutoSync] Owner DMs stopped: {e}")
+                break
+            await asyncio.sleep(OWNER_DM_GAP_SECONDS)
+        print(f"[AutoSync] New set DM sent to {sent} owner(s)")
+        return sent
+
     async def _fetch_packdata(self, session: aiohttp.ClientSession, url: str) -> str | None:
         try:
             async with session.get(url, timeout=aiohttp.ClientTimeout(total=15)) as resp:
@@ -754,6 +807,7 @@ class PacksCog(commands.Cog):
                     await self.bot.http.request(discord.http.Route("POST", "/channels/{channel_id}/messages", channel_id=ch_id), json=pack_announce_payload(new_packs, new_series))
                 except Exception as ann_err:
                     print(f"[AutoSync] Failed to announce: {ann_err}")
+                await self._dm_owners_new_set(new_packs)
         except Exception as e:
             print(f"[AutoSync] Error: {e}")
 
