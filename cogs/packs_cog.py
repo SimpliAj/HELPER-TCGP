@@ -677,10 +677,7 @@ class PacksCog(commands.Cog):
             idle = [discord.utils.escape_markdown(g.name) for g, _, i in entries if i]
             if idle:
                 embed.add_field(name="💤 No packs seen for a while", value=(f"Nothing was relayed for 30+ days on: {', '.join(idle)}"[:900] + "\nIs your reroll setup still posting? Check your channels with `/setup`."), inline=False)
-            block = utils.promo_setup_block(str(entries[0][0].id))
-            if block:
-                embed.add_field(name="Provided by Team G", value=block, inline=False)
-            embed.set_footer(text="You get this because you own a server with HELPER ¦ TCGP. Turn it off there with /configcheck off")
+            embed.set_footer(text="Don't want these messages? Use /configcheck off on your server.")
             dms[owner_id] = (embed, str(entries[0][0].id))
         return dms
 
